@@ -58,11 +58,12 @@ li span{overflow-wrap:anywhere}
   <h1>Vpis rezultatov</h1>
 
   <section id="prijava">
-    <form id="fKljuc">
-      <label class="cela">Ključ GitHub<input id="kljuc" type="password" autocomplete="off" required></label>
-      <button class="glavni">Odkleni vpis</button>
+    <form id="fPrijava">
+      <label class="cela">E-pošta<input id="eposta" type="email" autocomplete="username" required></label>
+      <label class="cela">Geslo<input id="geslo" type="password" autocomplete="current-password" required></label>
+      <button class="glavni">Prijavi se</button>
     </form>
-    <p class="pomoc">Ključ se shrani samo v tem brskalniku. Brez njega lestvice ni mogoče spreminjati.</p>
+    <p class="pomoc">Vpisuje lahko samo ekipa Promilka. <a href="./">Odpri lestvico</a></p>
   </section>
 
   <div id="delo" hidden>
@@ -103,53 +104,25 @@ li span{overflow-wrap:anywhere}
       </form>
       <p class="pomoc">Zabava dobi svoj naslov in se pokaže na javnem seznamu.</p>
     </section>
-    <section><a href="./">Odpri seznam zabav</a><br><button class="povezava" id="odjava">Odstrani ključ iz tega brskalnika</button></section>
+    <section><a href="./">Odpri seznam zabav</a><br><button class="povezava" id="odjava">Odjavi se</button></section>
   </div>
   <p class="sporocilo" id="sporocilo" role="status"></p>
 </main>
 <script>
-const REPO = 'zjurac/promilko-igra', VEJA = 'podatki', DATOTEKA = 'rezultati.csv';
-const API = `https://api.github.com/repos/${REPO}`;
+const BAZA = 'https://qkymyujmsrsfvjhpkfkg.supabase.co', JAVNI_KLJUC = 'sb_publishable_Hq4935xZZpL1b5lwBD1hHw_4MC27NQ8';
 const $ = id => document.getElementById(id);
 const stevilo = s => /^\d+([.,]\d+)?$/.test(s) ? Number(s.replace(',', '.')) : NaN;
-const zapis = n => n.toFixed(2).replace('.', ',');
+const zapis = n => Number(n).toFixed(2).replace('.', ',');
 const el = (oznaka, razred, besedilo) => {
   const e = document.createElement(oznaka);
   if (razred) e.className = razred;
   if (besedilo !== undefined) e.textContent = besedilo;
   return e;
 };
-// Ključ za vpis je shranjen samo v brskalniku, kjer je bil vnesen.
-let kljucVSpominu = '';
-const beriKljuc = () => { try { return localStorage.getItem('promilko-kljuc') || kljucVSpominu; } catch { return kljucVSpominu; } };
-const shraniKljuc = k => { kljucVSpominu = k; try { k ? localStorage.setItem('promilko-kljuc', k) : localStorage.removeItem('promilko-kljuc'); } catch {} };
-const glave = k => ({ Authorization: `Bearer ${k}`, Accept: 'application/vnd.github+json' });
-const izBase64 = b => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g, '')), c => c.charCodeAt(0)));
-const vBase64 = s => btoa(Array.from(new TextEncoder().encode(s), b => String.fromCharCode(b)).join(''));
-
-// Vsaka zabava je vrstica "# zabava: dogodek;ime;konec"; igralci so "dogodek;vzdevek;napoved;rezultat".
-function preberi(csv) {
-  const vrstice = csv.replace(/^\uFEFF/, '').split(/\r?\n/).map(v => v.trim());
-  const cas = s => { const t = s ? new Date(s) : null; return t && !isNaN(t) ? t : null; };
-  const zabave = [], staro = {};
-  for (const v of vrstice) {
-    const m = v.match(/^#\s*(zabava|klub|dogodek|konec):\s*(.*)$/);
-    if (!m) continue;
-    if (m[1] !== 'zabava') { staro[m[1]] = m[2]; continue; }
-    const [dogodek, klub, konec] = m[2].split(';').map(p => p.trim());
-    if (dogodek) zabave.push({ dogodek, klub: klub || dogodek, konec: cas(konec) });
-  }
-  const igralci = vrstice.filter(v => v && !v.startsWith('#')).map(v => v.split(';').map(p => p.trim()))
-    .map(([dogodek, vzdevek, a, b]) => ({ dogodek, vzdevek, napoved: stevilo(a || ''), rezultat: stevilo(b || '') }))
-    .filter(v => v.dogodek && v.vzdevek && !isNaN(v.napoved) && !isNaN(v.rezultat));
-  const dodaj = (dogodek, klub, konec) => { if (dogodek && !zabave.some(z => z.dogodek === dogodek)) zabave.push({ dogodek, klub, konec }); };
-  igralci.forEach(v => { if (v.dogodek !== staro.dogodek) dodaj(v.dogodek, v.dogodek.replace(/, [\d. ]+$/, ''), null); });
-  dodaj(staro.dogodek, staro.klub, cas(staro.konec)); // zapis iz prejšnje različice
-  return { zabave: zabave.map(z => ({ ...z, naslov: naslov(z.dogodek) })), igralci };
-}
 // "Žur, 19. 12. 2026" -> "zur-19-12-2026"
-const naslov = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-const datum = z => (z.dogodek.match(/, ([\d. ]+)$/) || [])[1] || '';
+const naslov = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const datum = z => z.datum.split('-').reverse().map(Number).join('. '); // 2026-12-19 -> 19. 12. 2026
+const izBaze = z => ({ ...z, konec: new Date(z.konec) });
 
 //---------------------------------------------------------------------
 //
@@ -2449,50 +2422,67 @@ var qrcode = function() {
     return qrcode;
 }));
 
-let d = null, izbrana = null;
+let d = { zabave: [], igralci: [] }, izbrana = null;
 let skrij;
 const povej = (besedilo, napaka) => { clearTimeout(skrij); if (!napaka && besedilo !== 'Shranjujem.') skrij = setTimeout(() => { $('sporocilo').textContent = ''; }, 4000); $('sporocilo').textContent = besedilo; $('sporocilo').classList.toggle('napaka', !!napaka); };
 const ocisti = s => s.replace(/[;\r\n]/g, ' ').replace(/^[#\s]+/, '').replace(/\s+/g, ' ').trim();
 
-async function klic(pot, moznosti = {}) {
-  let o;
-  try { o = await fetch(API + pot, { ...moznosti, headers: glave(beriKljuc()), cache: 'no-store' }); }
-  catch { throw new Error('Ni povezave. Rezultat ni vpisan, poskusi znova.'); }
-  if (o.ok) return o.json();
-  const e = new Error({ 401: 'Ključ ni veljaven ali je potekel. Na GitHubu ustvari novega.',
-    403: 'Ključ nima dovoljenja za pisanje. Nastavi Contents: Read and write.' }[o.status] || `GitHub je zavrnil zahtevo (${o.status}). Poskusi znova.`);
+// Prijava ostane shranjena v tem brskalniku, dokler se ne odjaviš.
+let seja = null;
+try { seja = JSON.parse(localStorage.getItem('promilko-seja')); } catch {}
+function shraniSejo(o) {
+  seja = o && { zeton: o.access_token, obnova: o.refresh_token, potece: Date.now() + o.expires_in * 1000 };
+  try { seja ? localStorage.setItem('promilko-seja', JSON.stringify(seja)) : localStorage.removeItem('promilko-seja'); } catch {}
+}
+async function zahteva(pot, moznosti) {
+  try { return await fetch(BAZA + pot, { cache: 'no-store', ...moznosti }); }
+  catch { throw new Error('Ni povezave. Sprememba ni shranjena, poskusi znova.'); }
+}
+async function prijava(vrsta, telo) {
+  const o = await zahteva('/auth/v1/token?grant_type=' + vrsta, { method: 'POST', headers: { apikey: JAVNI_KLJUC, 'Content-Type': 'application/json' }, body: JSON.stringify(telo) });
+  if (o.ok) return shraniSejo(await o.json());
+  const e = new Error(vrsta === 'password' && o.status === 400 ? 'E-pošta ali geslo ni pravilno.' : o.status === 429 ? 'Preveč poskusov. Počakaj minuto.' : 'Prijava ni uspela. Poskusi znova.');
   e.koda = o.status;
   throw e;
 }
-async function beri() {
-  const o = await klic(`/contents/${DATOTEKA}?ref=${VEJA}`);
-  return { csv: izBase64(o.content), sha: o.sha };
-}
-// Veja "podatki" je ločena, da vpisi ne sprožajo ponovne objave strani.
-async function pripravi() {
-  try { return await beri(); } catch (e) { if (e.koda !== 404) throw e; }
-  const glavna = await klic('/git/ref/heads/main');
-  await klic('/git/refs', { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${VEJA}`, sha: glavna.object.sha }) });
-  return beri();
-}
-function sestavi(x) {
-  return [...x.zabave.map(z => `# zabava: ${z.dogodek};${z.klub};${z.konec ? z.konec.toISOString() : ''}`), 'dogodek;vzdevek;napoved;rezultat',
-    ...x.igralci.map(v => [v.dogodek, v.vzdevek, zapis(v.napoved), zapis(v.rezultat)].join(';'))].join('\n') + '\n';
-}
-async function spremeni(opis, fn) {
-  for (let i = 0; ; i++) {
-    const { csv, sha } = await beri(); // vedno na podlagi zadnjega stanja
-    const x = preberi(csv);
-    fn(x);
-    try {
-      await klic(`/contents/${DATOTEKA}`, { method: 'PUT', body: JSON.stringify({ message: opis, content: vBase64(sestavi(x)), sha, branch: VEJA }) });
-      d = x; izrisi(); return;
-    } catch (e) { if (e.koda !== 409 || i > 2) throw e; }
+let obnavljanje = null;
+async function zeton() {
+  if (!seja) throw Object.assign(new Error('Nisi prijavljen.'), { koda: 401 });
+  if (seja.potece - Date.now() < 60000) {
+    obnavljanje ||= prijava('refresh_token', { refresh_token: seja.obnova }).finally(() => { obnavljanje = null; });
+    try { await obnavljanje; } catch (e) {
+      if (e.koda === 400 || e.koda === 401) { shraniSejo(null); odpriPrijavo(); e.message = 'Prijava je potekla. Prijavi se znova.'; }
+      throw e;
+    }
   }
+  return seja.zeton;
+}
+async function baza(pot, method = 'GET', telo) {
+  const o = await zahteva('/rest/v1/' + pot, { method, body: telo && JSON.stringify(telo),
+    headers: { apikey: JAVNI_KLJUC, Authorization: 'Bearer ' + await zeton(), 'Content-Type': 'application/json', Prefer: 'return=representation' } });
+  if (o.ok) {
+    const vrstice = await o.json();
+    if (method !== 'GET' && !vrstice.length) throw new Error('Ni shranjeno: zapisa ni več ali pa ta račun nima pravice. Osveži stran.');
+    return vrstice;
+  }
+  const n = await o.json().catch(() => ({}));
+  const e = new Error(n.code === '23505' ? 'Zabava s tem imenom in datumom že obstaja. Izberi jo na vrhu.' : n.code === '42501' ? 'Ta račun nima pravice za vpisovanje.'
+    : n.code === '23503' ? 'Te zabave ni več. Osveži stran.' : o.status === 401 ? 'Prijava je potekla. Osveži stran.' : `Baza je zavrnila zahtevo (${n.code || o.status}). Poskusi znova.`);
+  throw e;
+}
+const trenutna = () => d.zabave.find(z => z.id === izbrana);
+async function osvezi() {
+  const zabave = (await baza('zabave?select=*&order=ustvarjeno.desc')).map(izBaze);
+  const z = zabave.find(x => x.id === izbrana) || zabave[0];
+  const igralci = z ? await baza(`igralci?select=*&zabava_id=eq.${z.id}&order=id.desc`) : [];
+  if (z?.id !== izbrana) $('konec').value = '';
+  izbrana = z?.id;
+  d = { zabave, igralci };
+  izrisi();
 }
 async function izvedi(gumb, delo, uspeh) {
   gumb.disabled = true; povej('Shranjujem.');
-  try { await delo(); povej(uspeh); return true; } catch (e) { povej(e.message, true); } finally { gumb.disabled = false; }
+  try { await delo(); await osvezi(); povej(uspeh); return true; } catch (e) { povej(e.message, true); } finally { gumb.disabled = false; }
 }
 const vPolje = t => new Date(t - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 // Gumb za izbris zahteva drugi klik v 4 sekundah.
@@ -2541,51 +2531,55 @@ function prenesi(platno, ime) {
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   });
 }
-const trenutna = () => d.zabave.find(x => x.dogodek === izbrana);
+function odpriPrijavo() { $('prijava').hidden = false; $('delo').hidden = true; }
 function izrisi() {
   $('prijava').hidden = true; $('delo').hidden = false;
-  const z = d.zabave.find(x => x.dogodek === izbrana) || d.zabave.at(-1);
+  const z = trenutna();
   $('zaZabavo').hidden = !z;
   if (!z) return;
-  if (z.dogodek !== izbrana || !$('konec').value) $('konec').value = z.konec ? vPolje(z.konec) : '';
-  izbrana = z.dogodek;
-  $('izbira').replaceChildren(...[...d.zabave].reverse().map(x => new Option(x.dogodek, x.dogodek, false, x === z)));
+  if (!$('konec').value) $('konec').value = vPolje(z.konec);
+  $('izbira').replaceChildren(...d.zabave.map(x => new Option(`${x.klub}, ${datum(x)}`, x.id, false, x === z)));
   $('povezava').textContent = `igra.promilko.si/?zabava=${z.naslov}`;
   $('povezava').href = urlZabave(z);
   narisiList(z);
-  const zdaj = d.igralci.filter(v => v.dogodek === izbrana).reverse();
-  $('seznam').replaceChildren(...zdaj.map(v => {
+  $('seznam').replaceChildren(...d.igralci.map(v => {
     const li = el('li'), b = el('button', 'povezava', 'Izbriši');
     b.setAttribute('aria-label', `Izbriši: ${v.vzdevek}`);
-    potrdi(b, () => izvedi(b, () => spremeni('Izbris rezultata', x => {
-      const i = x.igralci.findLastIndex(y => ['dogodek', 'vzdevek', 'napoved', 'rezultat'].every(p => y[p] === v[p]));
-      if (i >= 0) x.igralci.splice(i, 1);
-    }), `${v.vzdevek} je izbrisan.`));
+    potrdi(b, () => izvedi(b, () => baza('igralci?id=eq.' + v.id, 'DELETE'), `${v.vzdevek}: vpis je izbrisan.`));
     li.append(el('span', '', `${v.vzdevek}: napoved ${zapis(v.napoved)}, rezultat ${zapis(v.rezultat)}`), b);
     return li;
   }));
-  if (!zdaj.length) $('seznam').append(el('li', '', 'Ni še vpisanih igralcev.'));
+  if (!d.igralci.length) $('seznam').append(el('li', '', 'Ni še vpisanih igralcev.'));
 }
 async function odkleni() {
-  povej('Preverjam ključ.');
-  try { d = preberi((await pripravi()).csv); izrisi(); povej(''); }
-  catch (e) { if (e.koda === 401) shraniKljuc(''); povej(e.message, true); }
+  povej('Odpiram vpis.');
+  try {
+    if (!(await baza('uredniki?select=user_id')).length) { shraniSejo(null); throw new Error('Ta račun nima pravice za vpisovanje.'); }
+    await osvezi(); povej('');
+  } catch (e) { povej(e.message, true); }
 }
-$('fKljuc').onsubmit = e => { e.preventDefault(); shraniKljuc($('kljuc').value.trim()); $('kljuc').value = ''; odkleni(); };
-$('odjava').onclick = () => { shraniKljuc(''); location.reload(); };
-const najdi = (x, dogodek) => { const z = x.zabave.find(y => y.dogodek === dogodek); if (!z) throw new Error('Te zabave ni več. Osveži stran.'); return z; };
+$('fPrijava').onsubmit = async e => {
+  e.preventDefault();
+  const b = $('fPrijava').querySelector('button');
+  b.disabled = true; povej('Prijavljam.');
+  try { await prijava('password', { email: $('eposta').value.trim(), password: $('geslo').value }); $('geslo').value = ''; await odkleni(); }
+  catch (x) { povej(x.message, true); } finally { b.disabled = false; }
+};
+$('odjava').onclick = () => { shraniSejo(null); location.reload(); };
 $('fIgralec').onsubmit = async e => {
   e.preventDefault();
-  const dogodek = izbrana;
-  const v = { vzdevek: ocisti($('vzdevek').value), napoved: stevilo($('napoved').value.trim()), rezultat: stevilo($('rezultat').value.trim()) };
+  const v = { zabava_id: izbrana, vzdevek: ocisti($('vzdevek').value), napoved: stevilo($('napoved').value.trim()), rezultat: stevilo($('rezultat').value.trim()) };
   if (!v.vzdevek) return povej('Vpiši vzdevek.', true);
   if (!(v.napoved <= 5) || !(v.rezultat <= 5)) return povej('Napoved in rezultat vpiši kot število med 0 in 5, na primer 0,62.', true);
   if (v.rezultat < 0.005) return povej('Rezultat 0,00 v igri ne šteje, zato ni vpisan.', true);
-  if (await izvedi(e.submitter || $('fIgralec').querySelector('button'), () => spremeni('Vpis rezultata', x => { najdi(x, dogodek); x.igralci.push({ dogodek, ...v }); }), `${v.vzdevek} je na lestvici, razlika ${zapis(Math.abs(v.napoved - v.rezultat))}.`)) {
+  if (await izvedi($('fIgralec').querySelector('button'), () => baza('igralci', 'POST', v), `${v.vzdevek} je na lestvici, razlika ${zapis(Math.abs(v.napoved - v.rezultat))}.`)) {
     $('fIgralec').reset(); $('vzdevek').focus();
   }
 };
-$('izbira').onchange = e => { izbrana = e.target.value; $('konec').value = ''; povej(''); izrisi(); };
+$('izbira').onchange = async e => {
+  izbrana = e.target.value; $('konec').value = '';
+  try { await osvezi(); povej(''); } catch (x) { povej(x.message, true); }
+};
 $('prenesiList').onclick = async () => { const z = trenutna(); await narisiList(z); prenesi($('list'), `promilko-list-${z.naslov}.png`); };
 $('prenesiQr').onclick = () => {
   const z = trenutna(), p = el('canvas');
@@ -2599,32 +2593,26 @@ $('kopiraj').onclick = async () => {
 };
 $('fKonec').onsubmit = e => {
   e.preventDefault();
-  const dogodek = izbrana, konec = new Date($('konec').value);
+  const konec = new Date($('konec').value);
   if (isNaN(konec)) return povej('Vpiši čas konca.', true);
-  izvedi($('fKonec').querySelector('button'), () => spremeni('Sprememba konca', x => { najdi(x, dogodek).konec = konec; }), 'Konec igre je shranjen.');
+  izvedi($('fKonec').querySelector('button'), () => baza('zabave?id=eq.' + izbrana, 'PATCH', { konec }), 'Konec igre je shranjen.');
 };
 potrdi($('izbrisiZabavo'), () => {
-  const dogodek = izbrana;
-  izvedi($('izbrisiZabavo'), () => spremeni('Izbris zabave', x => {
-    x.zabave = x.zabave.filter(z => z.dogodek !== dogodek);
-    x.igralci = x.igralci.filter(v => v.dogodek !== dogodek);
-  }), `${dogodek}: zabava in njeni rezultati so izbrisani.`);
+  const z = trenutna();
+  izvedi($('izbrisiZabavo'), () => baza('zabave?id=eq.' + z.id, 'DELETE'), `${z.klub}: zabava in njeni rezultati so izbrisani.`);
 });
 $('fZabava').onsubmit = async e => {
   e.preventDefault();
   const klub = ocisti($('klub').value), konec = new Date($('novKonec').value);
   if (!naslov(klub) || isNaN(konec)) return povej('Vpiši ime zabave in čas konca.', true);
   const vecer = new Date(konec - 12 * 3600000); // konec po polnoči še spada k prejšnjemu večeru
-  const dogodek = `${klub}, ${vecer.getDate()}. ${vecer.getMonth() + 1}. ${vecer.getFullYear()}`;
-  const prej = izbrana;
-  const uspeh = await izvedi($('fZabava').querySelector('button'), () => spremeni('Nova zabava', x => {
-    if (x.zabave.some(z => z.naslov === naslov(dogodek))) throw new Error('Zabava s tem imenom in datumom že obstaja. Izberi jo na vrhu.');
-    x.zabave.push({ dogodek, klub, konec, naslov: naslov(dogodek) });
-    izbrana = dogodek; $('konec').value = vPolje(konec);
-  }), `${dogodek}: zabava je ustvarjena.`);
-  if (uspeh) { $('fZabava').reset(); scrollTo(0, 0); } else izbrana = prej;
+  const dan = [vecer.getFullYear(), vecer.getMonth() + 1, vecer.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+  const nova = { klub, konec, datum: dan, naslov: naslov(`${klub}, ${datum({ datum: dan })}`) };
+  if (await izvedi($('fZabava').querySelector('button'), async () => { izbrana = (await baza('zabave', 'POST', nova))[0].id; $('konec').value = ''; }, `${klub}: zabava je ustvarjena.`)) {
+    $('fZabava').reset(); scrollTo(0, 0);
+  }
 };
-if (beriKljuc()) odkleni();
+if (seja) odkleni();
 </script>
 </body>
 </html>

@@ -124,57 +124,25 @@ details li+li{margin-top:.7rem}
   <a id="vse" href="./" hidden>Vse zabave</a>
 </footer>
 <script>
-const REPO = 'zjurac/promilko-igra', VEJA = 'podatki', DATOTEKA = 'rezultati.csv';
-const API = `https://api.github.com/repos/${REPO}`;
+const BAZA = 'https://qkymyujmsrsfvjhpkfkg.supabase.co', JAVNI_KLJUC = 'sb_publishable_Hq4935xZZpL1b5lwBD1hHw_4MC27NQ8';
 const $ = id => document.getElementById(id);
 const stevilo = s => /^\d+([.,]\d+)?$/.test(s) ? Number(s.replace(',', '.')) : NaN;
-const zapis = n => n.toFixed(2).replace('.', ',');
+const zapis = n => Number(n).toFixed(2).replace('.', ',');
 const el = (oznaka, razred, besedilo) => {
   const e = document.createElement(oznaka);
   if (razred) e.className = razred;
   if (besedilo !== undefined) e.textContent = besedilo;
   return e;
 };
-// Ključ za vpis je shranjen samo v brskalniku, kjer je bil vnesen.
-let kljucVSpominu = '';
-const beriKljuc = () => { try { return localStorage.getItem('promilko-kljuc') || kljucVSpominu; } catch { return kljucVSpominu; } };
-const shraniKljuc = k => { kljucVSpominu = k; try { k ? localStorage.setItem('promilko-kljuc', k) : localStorage.removeItem('promilko-kljuc'); } catch {} };
-const glave = k => ({ Authorization: `Bearer ${k}`, Accept: 'application/vnd.github+json' });
-const izBase64 = b => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g, '')), c => c.charCodeAt(0)));
-const vBase64 = s => btoa(Array.from(new TextEncoder().encode(s), b => String.fromCharCode(b)).join(''));
-
-// Vsaka zabava je vrstica "# zabava: dogodek;ime;konec"; igralci so "dogodek;vzdevek;napoved;rezultat".
-function preberi(csv) {
-  const vrstice = csv.replace(/^\uFEFF/, '').split(/\r?\n/).map(v => v.trim());
-  const cas = s => { const t = s ? new Date(s) : null; return t && !isNaN(t) ? t : null; };
-  const zabave = [], staro = {};
-  for (const v of vrstice) {
-    const m = v.match(/^#\s*(zabava|klub|dogodek|konec):\s*(.*)$/);
-    if (!m) continue;
-    if (m[1] !== 'zabava') { staro[m[1]] = m[2]; continue; }
-    const [dogodek, klub, konec] = m[2].split(';').map(p => p.trim());
-    if (dogodek) zabave.push({ dogodek, klub: klub || dogodek, konec: cas(konec) });
-  }
-  const igralci = vrstice.filter(v => v && !v.startsWith('#')).map(v => v.split(';').map(p => p.trim()))
-    .map(([dogodek, vzdevek, a, b]) => ({ dogodek, vzdevek, napoved: stevilo(a || ''), rezultat: stevilo(b || '') }))
-    .filter(v => v.dogodek && v.vzdevek && !isNaN(v.napoved) && !isNaN(v.rezultat));
-  const dodaj = (dogodek, klub, konec) => { if (dogodek && !zabave.some(z => z.dogodek === dogodek)) zabave.push({ dogodek, klub, konec }); };
-  igralci.forEach(v => { if (v.dogodek !== staro.dogodek) dodaj(v.dogodek, v.dogodek.replace(/, [\d. ]+$/, ''), null); });
-  dodaj(staro.dogodek, staro.klub, cas(staro.konec)); // zapis iz prejšnje različice
-  return { zabave: zabave.map(z => ({ ...z, naslov: naslov(z.dogodek) })), igralci };
-}
 // "Žur, 19. 12. 2026" -> "zur-19-12-2026"
-const naslov = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-const datum = z => (z.dogodek.match(/, ([\d. ]+)$/) || [])[1] || '';
+const naslov = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const datum = z => z.datum.split('-').reverse().map(Number).join('. '); // 2026-12-19 -> 19. 12. 2026
+const izBaze = z => ({ ...z, konec: new Date(z.konec) });
 
 const PRIKAZANIH = 10;
 let d = { zabave: [], igralci: [] }, zadnje = null, zabava = null, vsi = false, potekajo = '';
 let izbrana = new URLSearchParams(location.search).get('zabava');
 
-// Pri enaki razliki ostane vrstni red vpisa, ker je razvrščanje stabilno.
-const rezultati = z => d.igralci.filter(v => v.dogodek === z.dogodek && v.rezultat > 0)
-  .map(v => ({ ...v, razlika: Math.round(Math.abs(v.napoved - v.rezultat) * 100) / 100 }))
-  .sort((a, b) => a.razlika - b.razlika);
 const ostane = konec => Math.ceil((konec - Date.now()) / 1000);
 const tece = z => !!z.konec && ostane(z.konec) > 0;
 function ura(s) {
@@ -208,19 +176,19 @@ function prikazi() {
 
 function prikaziZabave() {
   const cas = z => z.konec ? +z.konec : 0;
-  const urejene = [...d.zabave].reverse().sort((a, b) => tece(b) - tece(a) || (tece(a) ? cas(a) - cas(b) : cas(b) - cas(a)));
+  const urejene = [...d.zabave].sort((a, b) => tece(b) - tece(a) || (tece(a) ? cas(a) - cas(b) : cas(b) - cas(a)));
   $('zabave').replaceChildren(...urejene.map(z => {
-    const li = el('li'), a = el('a', 'vrsta' + (tece(z) ? ' prvi' : '')), l = rezultati(z);
+    const li = el('li'), a = el('a', 'vrsta' + (tece(z) ? ' prvi' : ''));
     a.href = '?zabava=' + z.naslov;
     a.append(el('span', 'ime', z.klub), el('span', 'st', tece(z) ? 'Poteka' : ''),
-      el('span', 'pod', [datum(z), l.length ? `${tece(z) ? 'vodi' : 'zmaga'} ${l[0].vzdevek}` : 'rezultatov še ni'].filter(Boolean).join(', ')));
+      el('span', 'pod', [datum(z), z.prvi ? `${tece(z) ? 'vodi' : 'zmaga'} ${z.prvi}` : 'rezultatov še ni'].filter(Boolean).join(', ')));
     li.append(a);
     return li;
   }));
 }
 
 function prikaziLestvico() {
-  const l = rezultati(zabava);
+  const l = d.igralci; // baza jih vrne po razliki, pri enaki razliki po vrstnem redu vpisa
   $('lestvica').replaceChildren(...l.slice(0, vsi ? l.length : PRIKAZANIH).map((v, i) => {
     const li = el('li', 'vrsta' + (i ? '' : ' prvi')), r = el('span', 'st', zapis(v.razlika));
     r.setAttribute('aria-label', `Razlika ${zapis(v.razlika)} promila`);
@@ -244,31 +212,36 @@ function tik() {
 }
 $('vec').onclick = () => { vsi = !vsi; prikazi(); };
 
-async function pridobi() {
-  const k = beriKljuc();
-  if (k) { // v brskalniku s ključem se vpis pokaže skoraj takoj
-    const o = await fetch(`${API}/contents/${DATOTEKA}?ref=${VEJA}`, { headers: glave(k), cache: 'no-store' }).catch(() => null);
-    if (o?.ok) return izBase64((await o.json()).content);
-  }
-  const o = await fetch(`https://raw.githubusercontent.com/${REPO}/${VEJA}/${DATOTEKA}`).catch(() => null);
-  if (o?.ok) return o.text();
-  if (zadnje !== null) return zadnje; // ob izpadu ostanejo zadnji znani rezultati
-  const l = await fetch(DATOTEKA);
-  if (!l.ok) throw new Error(l.status);
-  return l.text();
+async function beri(pot) {
+  const o = await fetch(`${BAZA}/rest/v1/${pot}`, { headers: { apikey: JAVNI_KLJUC }, cache: 'no-store' });
+  if (!o.ok) throw new Error(o.status);
+  return o.json();
 }
 async function nalozi() {
-  try {
-    const csv = await pridobi();
-    if (csv !== zadnje) { zadnje = csv; d = preberi(csv); prikazi(); }
-  } catch {
-    $('stanje').hidden = false;
-    $('stanje').textContent = 'Rezultatov ni bilo mogoče naložiti. Preverite povezavo in osvežite stran.';
-  }
-  setTimeout(nalozi, beriKljuc() ? 10000 : 60000);
+  const [{ v }] = await beri('stanje?select=v');
+  if (v === zadnje) return;
+  const zabave = (await beri('seznam_zabav?select=*&order=ustvarjeno.desc' + (izbrana ? '&naslov=eq.' + encodeURIComponent(izbrana) : ''))).map(izBaze);
+  const igralci = izbrana && zabave.length ? await beri(`igralci?select=vzdevek,napoved,rezultat,razlika&zabava_id=eq.${zabave[0].id}&order=razlika,id`) : [];
+  zadnje = v; d = { zabave, igralci };
+  prikazi();
 }
+let caka = null;
+async function osvezuj() {
+  clearTimeout(caka);
+  try { await nalozi(); } catch {
+    if (zadnje === null) { // sicer ostanejo na zaslonu zadnji znani rezultati
+      $('stanje').hidden = false;
+      $('stanje').textContent = 'Rezultatov ni bilo mogoče naložiti. Preverite povezavo, stran bo poskusila znova.';
+    }
+  }
+  if (document.hidden) return; // zaklenjen telefon ne obremenjuje baze
+  const ziva = zadnje === null || !izbrana || !zabava || ostane(zabava.konec) > -3600;
+  clearTimeout(caka);
+  caka = setTimeout(osvezuj, ziva ? 4000 : 60000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) osvezuj(); });
 setInterval(tik, 1000);
-nalozi();
+osvezuj();
 </script>
 </body>
 </html>
