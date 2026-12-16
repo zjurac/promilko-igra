@@ -63,7 +63,7 @@ li span{overflow-wrap:anywhere}
       <label class="cela">Geslo<input id="geslo" type="password" autocomplete="current-password" required></label>
       <button class="glavni">Prijavi se</button>
     </form>
-    <p class="pomoc">Vpisuje lahko samo ekipa Promilka. <a href="./">Odpri lestvico</a></p>
+    <p class="pomoc">Vpisuje lahko samo ekipa Promilka.</p>
   </section>
 
   <div id="delo" hidden>
@@ -87,10 +87,11 @@ li span{overflow-wrap:anywhere}
           <p class="pomoc">List natisni v velikosti A5 in ga postavi ob alkotest. Gostje s kodo odprejo lestvico te zabave.</p></div></div>
       </section>
       <section>
-        <h2>Konec te igre</h2>
+        <h2>Nastavitve te zabave</h2>
         <form id="fKonec">
+          <label class="cela">Vrsta<select id="vrsta"><option value="klub">Klub (majica 15 minut po koncu)</option><option value="zasebno">Rojstni dan ali zasebna zabava</option></select></label>
           <label class="cela">Igra traja do<input id="konec" type="datetime-local" required></label>
-          <button class="glavni">Shrani konec</button>
+          <button class="glavni">Shrani nastavitve</button>
         </form>
         <button class="povezava" id="izbrisiZabavo">Izbriši to zabavo</button>
       </section>
@@ -99,12 +100,13 @@ li span{overflow-wrap:anywhere}
       <h2>Nova zabava</h2>
       <form id="fZabava" autocomplete="off">
         <label class="cela">Ime kluba ali zabave<input id="klub" maxlength="40" required></label>
+        <label class="cela">Vrsta<select id="novaVrsta"><option value="klub">Klub (majica 15 minut po koncu)</option><option value="zasebno">Rojstni dan ali zasebna zabava</option></select></label>
         <label class="cela">Igra traja do<input id="novKonec" type="datetime-local" required></label>
         <button class="glavni">Ustvari zabavo</button>
       </form>
-      <p class="pomoc">Zabava dobi svoj naslov in se pokaže na javnem seznamu.</p>
+      <p class="pomoc">Lestvico vidi samo, kdor ima njen naslov ali QR kodo.</p>
     </section>
-    <section><a href="./">Odpri seznam zabav</a><br><button class="povezava" id="odjava">Odjavi se</button></section>
+    <section><button class="povezava" id="odjava">Odjavi se</button></section>
   </div>
   <p class="sporocilo" id="sporocilo" role="status"></p>
 </main>
@@ -2537,7 +2539,7 @@ function izrisi() {
   const z = trenutna();
   $('zaZabavo').hidden = !z;
   if (!z) return;
-  if (!$('konec').value) $('konec').value = vPolje(z.konec);
+  if (!$('konec').value) { $('konec').value = vPolje(z.konec); $('vrsta').value = z.vrsta; }
   $('izbira').replaceChildren(...d.zabave.map(x => new Option(`${x.klub}, ${datum(x)}`, x.id, false, x === z)));
   $('povezava').textContent = `igra.promilko.si/?zabava=${z.naslov}`;
   $('povezava').href = urlZabave(z);
@@ -2571,8 +2573,8 @@ $('fIgralec').onsubmit = async e => {
   const v = { zabava_id: izbrana, vzdevek: ocisti($('vzdevek').value), napoved: stevilo($('napoved').value.trim()), rezultat: stevilo($('rezultat').value.trim()) };
   if (!v.vzdevek) return povej('Vpiši vzdevek.', true);
   if (!(v.napoved <= 5) || !(v.rezultat <= 5)) return povej('Napoved in rezultat vpiši kot število med 0 in 5, na primer 0,62.', true);
-  if (v.rezultat < 0.005) return povej('Rezultat 0,00 v igri ne šteje, zato ni vpisan.', true);
-  if (await izvedi($('fIgralec').querySelector('button'), () => baza('igralci', 'POST', v), `${v.vzdevek} je na lestvici, razlika ${zapis(Math.abs(v.napoved - v.rezultat))}.`)) {
+  if (v.rezultat < 0.005 && trenutna().vrsta === 'klub') return povej('Rezultat 0,00 v klubu ne šteje, zato ni vpisan.', true);
+  if (await izvedi($('fIgralec').querySelector('button'), () => baza('igralci', 'POST', v), v.rezultat < 0.005 ? `${v.vzdevek} je na koncu lestvice.` : `${v.vzdevek} je na lestvici, razlika ${zapis(Math.abs(v.napoved - v.rezultat))}.`)) {
     $('fIgralec').reset(); $('vzdevek').focus();
   }
 };
@@ -2595,7 +2597,7 @@ $('fKonec').onsubmit = e => {
   e.preventDefault();
   const konec = new Date($('konec').value);
   if (isNaN(konec)) return povej('Vpiši čas konca.', true);
-  izvedi($('fKonec').querySelector('button'), () => baza('zabave?id=eq.' + izbrana, 'PATCH', { konec }), 'Konec igre je shranjen.');
+  izvedi($('fKonec').querySelector('button'), () => baza('zabave?id=eq.' + izbrana, 'PATCH', { konec, vrsta: $('vrsta').value }), 'Nastavitve so shranjene.');
 };
 potrdi($('izbrisiZabavo'), () => {
   const z = trenutna();
@@ -2607,7 +2609,10 @@ $('fZabava').onsubmit = async e => {
   if (!naslov(klub) || isNaN(konec)) return povej('Vpiši ime zabave in čas konca.', true);
   const vecer = new Date(konec - 12 * 3600000); // konec po polnoči še spada k prejšnjemu večeru
   const dan = [vecer.getFullYear(), vecer.getMonth() + 1, vecer.getDate()].map(n => String(n).padStart(2, '0')).join('-');
-  const nova = { klub, konec, datum: dan, naslov: naslov(`${klub}, ${datum({ datum: dan })}`) };
+  if (d.zabave.some(z => z.datum === dan && naslov(z.klub) === naslov(klub))) return povej('Zabava s tem imenom in datumom že obstaja. Izberi jo na vrhu.', true);
+  // naključni konec naslova prepreči, da bi kdo lestvico uganil iz imena in datuma
+  const koda = Array.from(crypto.getRandomValues(new Uint8Array(7)), n => 'abcdefghjkmnpqrstuvwxyz23456789ab'[n % 32]).join('');
+  const nova = { klub, konec, vrsta: $('novaVrsta').value, datum: dan, naslov: naslov(`${klub}, ${datum({ datum: dan })}`) + '-' + koda };
   if (await izvedi($('fZabava').querySelector('button'), async () => { izbrana = (await baza('zabave', 'POST', nova))[0].id; $('konec').value = ''; }, `${klub}: zabava je ustvarjena.`)) {
     $('fZabava').reset(); scrollTo(0, 0);
   }

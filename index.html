@@ -59,11 +59,6 @@ ol,ul{list-style:none;padding:0}
 .prvi .mesto,.prvi .ime,.prvi .st{font-weight:700!important;font-size:1.5rem!important}
 .nagrada{grid-column:2/-1;margin-top:.35rem;font-weight:500;font-size:1.0625rem;line-height:1.4}
 .prevzem{margin:1.75rem 0 0;padding:1.1rem 1.25rem;border:1.5px solid var(--oranzna);border-radius:.6rem;font-size:1.125rem;line-height:1.45;text-align:center}
-#zabave a{text-decoration:none}
-#zabave a.prvi{color:var(--crna)}
-#zabave .pod{grid-column:2/-1;margin-top:.15rem;color:#C3C6C6}
-#zabave .prvi .pod{color:var(--crna)}
-#zabave .vrsta:hover .ime{text-decoration:underline}
 #lestvica .raz{font-weight:700;font-size:1.625rem!important;color:#FF8A4C}
 #lestvica .prvi .raz{font-size:2.125rem!important;color:var(--crna)}
 .stolpci .raz{font-weight:700;color:var(--bela)}
@@ -80,7 +75,6 @@ details ol{list-style:decimal;padding:0 0 1.4rem 1.4rem;font-size:1.125rem}
 details li+li{margin-top:.7rem}
 .drobno{margin-top:1.75rem}
 .drobno p+p{margin-top:.9rem}
-#vse{display:inline-block;margin-top:1.75rem;color:var(--bela);font-weight:500;font-size:1.125rem}
 #lestvica .vrsta:not(.prvi) .vec{color:#B4B8B8}
 @media (max-width:699px){
   #lestvica .vrsta,.stolpci{grid-template-columns:1.35rem minmax(0,1fr) 2.75rem 2.75rem 3.6rem;gap:0 .5rem;padding-left:.8rem;padding-right:.8rem}
@@ -94,10 +88,7 @@ details li+li{margin-top:.7rem}
 @media (min-width:700px){
   .vrsta{grid-template-columns:3rem minmax(0,1fr) auto auto auto;padding-left:1.75rem;padding-right:1.75rem}
   .st{min-width:6rem}
-  #zabave .vrsta{grid-template-columns:minmax(0,1fr) auto}
 }
-#zabave .vrsta{grid-template-columns:minmax(0,1fr) auto}
-#zabave .pod{grid-column:1/-1}
 </style>
 </head>
 <body>
@@ -108,7 +99,6 @@ details li+li{margin-top:.7rem}
     <p class="cas" id="cas" role="timer" hidden></p>
   </div>
   <section class="lestvica" aria-label="Lestvica">
-    <ul id="zabave"></ul>
     <div class="vrsta stolpci" id="stolpci" aria-hidden="true"><span></span><span></span><span class="st vec">Napoved</span><span class="st vec">Rezultat</span><span class="st raz">Razlika</span></div>
     <ol id="lestvica"></ol>
     <button class="gumb" id="vec" hidden></button>
@@ -124,15 +114,14 @@ details li+li{margin-top:.7rem}
       <li>Pihnite. Napoved in rezultat vpiše ekipa Promilka.</li>
       <li>Zmaga najmanjša razlika med napovedjo in rezultatom, ne najvišji rezultat.</li>
       <li>Če je razlika enaka, je višje tisti, ki je bil vpisan prej.</li>
-      <li>Ko se igra konča, ima prvi 15 minut časa, da pride po majico. Če ga ni, jo dobi drugi.</li>
+      <li id="praviloMajica" hidden>Ko se igra konča, ima prvi 15 minut časa, da pride po majico. Če ga ni, jo dobi drugi.</li>
     </ol>
   </details>
   <div class="drobno">
-    <p>Rezultat 0,00 ‰ v igri ne šteje. Igra je namenjena osebam, starim 18 let ali več.</p>
+    <p><span id="nicla">Rezultat 0,00 ‰ v igri ne šteje.</span> Igra je namenjena osebam, starim 18 let ali več.</p>
     <p>Rezultat meritve je informativen in namenjen zabavi. Ni uradna meritev in ni podlaga za odločitev o vožnji.</p>
     <p>Želite, da vaš rezultat odstranimo? Pišite na <a href="mailto:info@promilko.si">info@promilko.si</a>.</p>
   </div>
-  <a id="vse" href="./" hidden>Vse zabave</a>
 </footer>
 <script>
 const BAZA = 'https://qkymyujmsrsfvjhpkfkg.supabase.co', JAVNI_KLJUC = 'sb_publishable_Hq4935xZZpL1b5lwBD1hHw_4MC27NQ8';
@@ -151,8 +140,8 @@ const datum = z => z.datum.split('-').reverse().map(Number).join('. '); // 2026-
 const izBaze = z => ({ ...z, konec: new Date(z.konec) });
 
 const PRIKAZANIH = 10;
-let d = { zabave: [], igralci: [] }, zadnje = null, zabava = null, vsi = false, potekajo = '';
-let izbrana = new URLSearchParams(location.search).get('zabava');
+let d = { igralci: [] }, zadnje = null, zabava = null, vsi = false;
+const izbrana = new URLSearchParams(location.search).get('zabava');
 
 const ostane = konec => Math.ceil((konec - Date.now()) / 1000);
 const tece = z => !!z.konec && ostane(z.konec) > 0;
@@ -160,54 +149,36 @@ function ura(s) {
   const dni = Math.floor(s / 86400);
   return (dni ? `${dni} d ` : '') + [s % 86400 / 3600, s % 3600 / 60, s % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':');
 }
-const stanjeIger = () => d.zabave.map(tece).join();
 
 function prikazi() {
-  zabava = izbrana ? d.zabave.find(z => z.naslov === izbrana) : null;
-  potekajo = stanjeIger();
-  $('vse').hidden = !izbrana;
-  $('zabave').hidden = !!izbrana;
   $('lestvica').hidden = !zabava;
-  $('stolpci').hidden = $('vec').hidden = $('prevzem').hidden = true;
+  $('stolpci').hidden = $('vec').hidden = $('prevzem').hidden = $('praviloMajica').hidden = true;
   if (zabava) {
     $('naslov').replaceChildren('× ', el('em', '', zabava.klub));
     $('naslov').setAttribute('aria-label', `Promilko × ${zabava.klub}`);
     document.title = `Promilko × ${zabava.klub}: Ugani svojo številko`;
     prikaziLestvico();
   } else {
-    $('naslov').textContent = 'Ugani svojo številko';
-    $('naslov').removeAttribute('aria-label');
-    document.title = 'Promilko: Ugani svojo številko';
-    if (!izbrana) prikaziZabave();
-    $('stanje').hidden = !izbrana && d.zabave.length > 0;
-    $('stanje').textContent = izbrana ? 'Te zabave ni na seznamu. Spodaj odprite »Vse zabave«.' : 'Zabav še ni. Ko se prva začne, bo prikazana tukaj.';
+    $('stanje').hidden = false;
+    $('stanje').textContent = (izbrana ? 'Te lestvice ni. ' : '') + 'Lestvico svoje zabave odprete s QR kodo ob alkotestu.';
   }
   tik();
-}
-
-function prikaziZabave() {
-  const cas = z => z.konec ? +z.konec : 0;
-  const urejene = [...d.zabave].sort((a, b) => tece(b) - tece(a) || (tece(a) ? cas(a) - cas(b) : cas(b) - cas(a)));
-  $('zabave').replaceChildren(...urejene.map(z => {
-    const li = el('li'), a = el('a', 'vrsta' + (tece(z) ? ' prvi' : ''));
-    a.href = '?zabava=' + z.naslov;
-    a.append(el('span', 'ime', z.klub), el('span', 'st', tece(z) ? 'Poteka' : ''),
-      el('span', 'pod', [datum(z), z.prvi ? `${tece(z) ? 'vodi' : 'zmaga'} ${z.prvi}` : 'rezultatov še ni'].filter(Boolean).join(', ')));
-    li.append(a);
-    return li;
-  }));
 }
 
 function prikaziLestvico() {
   const l = d.igralci; // baza jih vrne po razliki, pri enaki razliki po vrstnem redu vpisa
   $('lestvica').replaceChildren(...l.slice(0, vsi ? l.length : PRIKAZANIH).map((v, i) => {
-    const li = el('li', 'vrsta' + (i ? '' : ' prvi')), r = el('span', 'st raz', zapis(v.razlika));
+    const prvi = i === 0 && v.rezultat > 0; // 0,00 ne more zmagati
+    const li = el('li', 'vrsta' + (prvi ? ' prvi' : '')), r = el('span', 'st raz', zapis(v.razlika));
     r.setAttribute('aria-label', `Razlika ${zapis(v.razlika)} promila`);
     li.append(el('span', 'mesto', i + 1), el('span', 'ime', v.vzdevek), el('span', 'st vec', zapis(v.napoved)), el('span', 'st vec', zapis(v.rezultat)), r);
-    if (i === 0) li.append(el('p', 'nagrada', 'Zmagovalec majice'));
+    if (prvi) li.append(el('p', 'nagrada', 'Zmagovalec majice'));
     return li;
   }));
-  $('stolpci').hidden = $('prevzem').hidden = !l.length;
+  $('stolpci').hidden = !l.length;
+  $('praviloMajica').hidden = zabava.vrsta !== 'klub'; // na zasebni zabavi majica ni vezana na 15 minut
+  $('nicla').textContent = zabava.vrsta === 'klub' ? 'Rezultat 0,00 ‰ v igri ne šteje.' : 'Rezultat 0,00 ‰ je vedno na koncu lestvice.';
+  $('prevzem').hidden = zabava.vrsta !== 'klub' || !l.length;
   $('vec').hidden = l.length <= PRIKAZANIH;
   $('vec').textContent = vsi ? `Pokaži prvih ${PRIKAZANIH}` : `Pokaži vse (${l.length})`;
   $('stanje').hidden = l.length > 0;
@@ -215,7 +186,6 @@ function prikaziLestvico() {
 }
 
 function tik() {
-  if (potekajo !== stanjeIger()) return prikazi(); // igra se je pravkar končala
   $('cas').hidden = !zabava || !zabava.konec;
   if (!zabava || !zabava.konec) return;
   const s = ostane(zabava.konec);
@@ -223,17 +193,19 @@ function tik() {
 }
 $('vec').onclick = () => { vsi = !vsi; prikazi(); };
 
-async function beri(pot) {
-  const o = await fetch(`${BAZA}/rest/v1/${pot}`, { headers: { apikey: JAVNI_KLJUC }, cache: 'no-store' });
+async function beri(pot, telo) {
+  const o = await fetch(`${BAZA}/rest/v1/${pot}`, { method: telo ? 'POST' : 'GET', cache: 'no-store', body: telo && JSON.stringify(telo),
+    headers: { apikey: JAVNI_KLJUC, ...(telo && { 'Content-Type': 'application/json' }) } });
   if (!o.ok) throw new Error(o.status);
   return o.json();
 }
 async function nalozi() {
   const [{ v }] = await beri('stanje?select=v');
   if (v === zadnje) return;
-  const zabave = (await beri('seznam_zabav?select=*&order=ustvarjeno.desc' + (izbrana ? '&naslov=eq.' + encodeURIComponent(izbrana) : ''))).map(izBaze);
-  const igralci = izbrana && zabave.length ? await beri(`igralci?select=vzdevek,napoved,rezultat,razlika&zabava_id=eq.${zabave[0].id}&order=razlika,id`) : [];
-  zadnje = v; d = { zabave, igralci };
+  const z = await beri('rpc/lestvica', { p_naslov: izbrana });
+  zadnje = v;
+  zabava = z && izBaze(z);
+  d = { igralci: z ? z.igralci : [] };
   prikazi();
 }
 let caka = null;
@@ -246,13 +218,12 @@ async function osvezuj() {
     }
   }
   if (document.hidden) return; // zaklenjen telefon ne obremenjuje baze
-  const ziva = zadnje === null || !izbrana || !zabava || ostane(zabava.konec) > -3600;
+  const ziva = zadnje === null || !zabava || ostane(zabava.konec) > -3600;
   clearTimeout(caka);
   caka = setTimeout(osvezuj, ziva ? 4000 : 60000);
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) osvezuj(); });
-setInterval(tik, 1000);
-osvezuj();
+document.addEventListener('visibilitychange', () => { if (izbrana && !document.hidden) osvezuj(); });
+if (izbrana) { setInterval(tik, 1000); osvezuj(); } else prikazi();
 </script>
 </body>
 </html>
